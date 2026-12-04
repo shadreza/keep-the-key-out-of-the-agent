@@ -1,0 +1,10 @@
+# cbox -- -p "say hi" with a fake subscription token, box home on btrfs (known gap 5 of Part 4).
+# The new box stops once with B0122; cbox starts it again; Claude Code's request reaches
+# api.anthropic.com through the route, and Anthropic refuses the fake token.
+
+cbox: account main, profile cbox-main, project ~/Work/demo
+box: running profile cbox-main with box ID b-01bdb7cf68b72350 (records: ~/.strands/box/r/b-01bdb7cf68b72350/records.jsonl)
+strands-box: error[B0122]: unsafe box directory ~/.strands/box/r/b-01bdb7cf68b72350/box: its first-use contents changed before the record write
+cbox: the new box stopped once (a btrfs detail); starting it again
+box: running profile cbox-main with box ID b-01bdb7cf68b72350 again (records: ~/.strands/box/r/b-01bdb7cf68b72350/records.jsonl)
+Failed to authenticate. API Error: 401 OAuth access token is invalid.

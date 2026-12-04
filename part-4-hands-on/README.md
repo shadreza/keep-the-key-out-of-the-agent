@@ -1,6 +1,6 @@
 # Part 4, hands-on: run Claude Code in a Strands Box, with the key outside
 
-Part 4 of 4 in *Keep the key out of the agent*. You move a project's `.env` out of the project, give Box a route for the model key, and run Claude Code in a box. Then you leave a fake key in the project on purpose and see what the box does and doesn't stop.
+Part 4 of 5 in *Keep the key out of the agent*. You move a project's `.env` out of the project, give Box a route for the model key, and run Claude Code in a box. Then you leave a fake key in the project on purpose and see what the box does and doesn't stop.
 
 Run every command from this folder:
 
@@ -485,3 +485,5 @@ To remove Box itself (from its install page): `rm -rf ~/.strands/box/packages` a
 Box limits what the agent reaches. It doesn't cap what a key can spend, expire keys, or see what someone pastes into a browser. [Part 2](../part-2-keep-the-real-key-off-the-laptop/) and [Part 3](../part-3-what-strands-box-changes/) cover those.
 
 Something different on your machine? See [`known-gaps.md`](known-gaps.md), and open an issue if it isn't there.
+
+Next: [Part 5, one installer](../part-5-one-installer/), which sets all of this up, with stricter rules, for one or more Claude accounts.
