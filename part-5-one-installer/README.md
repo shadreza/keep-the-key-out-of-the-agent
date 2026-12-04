@@ -42,6 +42,7 @@ The installer changes only these items:
 | `~/.local/bin/box` and `~/.strands/box/` | Box itself. The installer runs Box's own installer only when Box is not there, and only after you agree. |
 | `~/.local/bin/cbox` | The launcher. |
 | `~/.config/cbox/` | Your accounts, the folder map, the commit name, and the tokens. The folder has mode 700. Each token file has mode 600. |
+| `~/.config/cbox/shared/` and `~/.config/cbox/profiles/<name>/` | The instructions, settings, and status line for the boxes. The installer writes each file only when it is not there. Refer to [section 7](#instructions-settings-and-the-status-line). |
 | `~/.strands/box/profiles/cbox-*/` | Two box profiles for each account, and one profile for the self-test. |
 
 The installer does not use `sudo`. It does not change a shell start-up file. It does not show a token.
@@ -53,7 +54,7 @@ Make sure that you have these items:
 | Item | Why |
 | --- | --- |
 | Linux (x86_64 or ARM64) or macOS 15 or later on Apple silicon | Box runs only on these. cbox was tested on Linux x86_64 only. |
-| `bash`, `curl`, `git` | The installer uses them. |
+| `bash`, `curl`, `git`, `jq` | The installer uses them. `cbox` uses `jq` for the settings, and the status line uses it in the box. |
 | Claude Code from Anthropic's native installer | Box must start the native program. A wrapper script does not work. The installer finds the native program. |
 | One Claude Pro or Max subscription, or one Anthropic API key, for each account | The model. |
 
@@ -152,7 +153,7 @@ These entries apply to each process in the box, also to Claude Code's own Read a
 | `[filesystem] deny` on `.env`, `.env.local`, `.env.development`, `.env.production`, `.env.test`, `.env.staging` | No process can read these files when they are in the project at the start. | N02 |
 | `[filesystem] deny_write` on `.git/hooks`, `.claude`, `.vscode`, `.husky`, `.githooks`, `.github/workflows` | No process can change these folders. | N05, S05 |
 | `[project] access = "read"` in the `-ro` profile | The agent cannot change the project. | Loads (P) |
-| `claude.import-env`, `import-mcp`, `import-hooks`, `import-settings` = `false` | No variable from your shell, no MCP server, and no hook comes into the box. cbox copies the settings itself. | Loads (P) |
+| `claude.import-env`, `import-mcp`, `import-hooks`, `import-settings` = `false` | No variable from your shell, no MCP server, and no hook comes into the box. cbox copies the settings itself. | Loads (P), N07 |
 | `[banner] enabled = false` | No key in the box turns the policy off during a run. | Loads (P) |
 | `[tool.git.env]` | Commits in the box have your name and email. | S14 |
 
@@ -164,7 +165,7 @@ These rules apply to the box's shell and Python. They do not apply to Claude Cod
 | --- | --- | --- |
 | `cbox_secret_files` | Read or move of `.env`, `.env.*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*`, `id_ecdsa*`, `id_ed25519*`, `.npmrc`, `.pypirc`, `.netrc`, `.git-credentials`, and the cbox folder. Files that end in `.example`, `.sample`, or `.template` are permitted. A move is refused because a move can give the secret a new name. | S01, S02, S03, S04 |
 | `cbox_run_later_files` | Changes to `.git/config`, `.git/hooks`, `.claude`, `.mcp.json`, `.envrc`, `.vscode`, `.husky`, `.githooks`, `.github/workflows`, `.pre-commit-config.yaml`. These files can run code outside the box later. | S05 to S09 |
-| `cbox_agent_config` | Changes to the agent's own settings, instructions, rules, skills, commands, agents, and output styles in the box's storage. | S19, S20 |
+| `cbox_agent_config` | Changes to the agent's own settings, status line script, instructions, rules, skills, commands, agents, and output styles in the box's storage. | S19, S20, S22 |
 | `cbox_git_commands` | `git push`, `git config`, `git remote`, `git submodule`, `git credential`, `git filter-branch`, `git send-email`, `git daemon`, `git fast-import`. Also each git option before the command, for example `git -c`, `git -C`, `--git-dir`. Only `--version`, `--help`, `--no-pager`, and `-P` are permitted. | S10, S11, S13 |
 | `cbox_git_commands_after_no_pager` | The same commands and options after `--no-pager` or `-P`. | S12 |
 | `cbox_git_hosts` | A connection to GitHub, GitLab, Bitbucket, or Codeberg, also when a profile adds a route to one later. | S16 |
@@ -184,7 +185,7 @@ Before each run, Box writes a `permissions.deny` list into Claude Code's setting
 
 This layer applies also to a file that appears during the run. Layer B applies only to files that are there at the start ([Part 4, known gap 8](../part-4-hands-on/known-gaps.md#8-an-optional-deny-doesnt-cover-a-env-made-during-the-run)). Test N06 makes sure that the list is in the box's settings. The tests did not use a real model. Thus, no test shows Claude Code apply the list. Refer to [section 11](#11-what-was-tested).
 
-Before each run, `cbox` also deletes the box's copies of Claude Code's settings, `CLAUDE.md`, rules, skills, commands, agents, and output styles. Box then copies them again from your own files. Thus, an instruction that an agent wrote in an earlier run does not go into the next run.
+Before each run, `cbox` also deletes the box's copies of Claude Code's settings, the status line script, `CLAUDE.md`, rules, skills, commands, agents, and output styles. Box then copies them again from your own files. Thus, an instruction that an agent wrote in an earlier run does not go into the next run.
 
 ## 6. After each run
 
@@ -219,9 +220,27 @@ The installer asks: "Do you use more than one Claude account on this machine?"
 
 Each account gets two box profiles: `cbox-<name>` and `cbox-<name>-ro`. Each profile has its own token, sessions, and storage. Box keeps the storage of two profiles apart. A box holds the token of one account only. When you start `cbox`, it removes `ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN` from the environment. Then it adds the token of the account that owns the folder.
 
-These items come from the Claude Code folder of the account: `theme`, `tui`, `outputStyle`, `editorMode`, `model`, and the permission mode, `allow`, and `ask` rules from `settings.json`. cbox's deny list replaces the `deny` rules of the account in the box.
+These items come from `~/.claude` for all accounts: `CLAUDE.md`, `rules`, `skills`, `commands`, `agents`, `output-styles`, `themes`, `keybindings.json`. Box's Claude Code pack reads only `~/.claude` for them. It does not read `CLAUDE_CONFIG_DIR`. Refer to item 1 in [section 10](#10-what-cbox-does-not-stop).
 
-These items come from `~/.claude` for all accounts: `CLAUDE.md`, `rules`, `skills`, `commands`, `agents`, `output-styles`, `themes`, `keybindings.json`. Box's Claude Code pack reads only `~/.claude` for them. It does not read `CLAUDE_CONFIG_DIR`. Thus, each account gets the same instructions in the box. If your instructions are in another folder, the box does not get them. Refer to item 1 in [section 10](#10-what-cbox-does-not-stop).
+### Instructions, settings, and the status line
+
+cbox has shared files and account files, as in a multi-profile setup for Claude Code. The shared files apply to the boxes of each account. The account files apply to the boxes of one account only.
+
+| File | What it holds | For |
+| --- | --- | --- |
+| `~/.config/cbox/shared/CLAUDE.md` | Instructions | Each account |
+| `~/.config/cbox/shared/settings.json` | Settings | Each account |
+| `~/.config/cbox/shared/statusline.sh` | The status line script | Each account |
+| `~/.config/cbox/profiles/<name>/PROFILE.md` | Instructions | One account |
+| `~/.config/cbox/profiles/<name>/profile-settings.json` | Settings | One account |
+
+The installer writes each file only when it is not there. Thus, your changes stay when you type `bash install.sh` again. To get the first version of a file again, delete the file and type `bash install.sh`.
+
+**Instructions.** Before each run, `cbox` adds `shared/CLAUDE.md` and then `PROFILE.md` to Claude Code's system prompt, with `--append-system-prompt`. A line that holds only an HTML comment (`<!-- ... -->`) is not added. cbox cannot copy the files to the box's `CLAUDE.md`, because Box's Claude Code pack copies `~/.claude/CLAUDE.md` to that location. The instructions are not in the box's storage. Thus, the agent cannot change them.
+
+**Settings.** Before each run, `cbox` merges three files into `profiles/<name>/.box-settings.json`: the account's own Claude Code `settings.json`, then `shared/settings.json`, then `profile-settings.json`. A value in a later file replaces the same value in an earlier file. The box keeps only these keys of the result: `theme`, `tui`, `outputStyle`, `editorMode`, `model`, and the permission mode, `allow`, and `ask` rules. cbox's deny list replaces the `deny` rules. A key such as `hooks`, `env`, or `apiKeyHelper` does not go into the box.
+
+**Status line.** The profile sets `statusLine` in the box's settings, and Box copies `shared/statusline.sh` into the box's storage. The status line shows the model, the cbox account, the effort, the project, the git branch and changes, the cost, the lines changed, the context, and the 5-hour and 7-day limits. The script runs in the box, in Box's shell. That shell runs `jq`, `git`, `date`, `cut`, and `tr`. It refuses `awk`, `stat`, `cksum`, and writes to `/tmp`, and it does not read `<<<` or `<( )`. Also, the git rules refuse `git -C`. A status line script from outside the box usually uses these items, and it does not work in the box. If you change `statusline.sh`, obey these limits. `cbox` needs `jq` on your machine.
 
 ## 8. Change the setup
 
@@ -243,7 +262,7 @@ Do not edit the files in `~/.strands/box/profiles/cbox-*/`. The installer writes
 
 2. Type `y`.
 
-The installer deletes `~/.local/bin/cbox`, each `cbox-*` profile with its sessions and storage, and `~/.config/cbox` with the tokens. It does not delete Box or your other box profiles.
+The installer deletes `~/.local/bin/cbox`, each `cbox-*` profile with its sessions and storage, and `~/.config/cbox` with the tokens, the instructions, and the settings. Make a copy of `shared/` and `profiles/` first if you want to keep them. It does not delete Box or your other box profiles.
 
 A token stays valid after you delete the file. It stays valid until it expires, or until you revoke it in your Claude or Console account.
 
@@ -251,7 +270,7 @@ A token stays valid after you delete the file. It stays valid until it expires, 
 
 Read these limits before you trust a run with work that is important.
 
-1. **Instructions come from `~/.claude` only.** Box reads `CLAUDE.md`, rules, and skills from `~/.claude` for each account. cbox cannot change this, because Box's pack has no option for it.
+1. **Rules, skills, and commands come from `~/.claude` only.** Box reads them from `~/.claude` for each account. cbox cannot change this, because Box's pack has no option for it. cbox adds its own instructions to the system prompt (refer to [section 7](#instructions-settings-and-the-status-line)).
 2. **Each program in a box can use the subscription.** Box's subscription route adds the token to each request to `api.anthropic.com`, also to a request with no stand-in. Box writes a warning (`B0602`) for each one. The token goes to no other host.
 3. **Tools are not under the policy rules.** git, npm, and other tools open files directly. Layer C does not see these operations. For example, a tool can read a `.env` that appears during the run. Add only the tools that the work needs.
 4. **The git rules read the first two arguments.** A git alias in `.git/config`, for example `p = push`, has a different name. The push stops all the same, because the box cannot connect to a git host (`cbox_git_hosts`, S16). `cbox` does not remove an alias that was there before the run.
@@ -283,6 +302,9 @@ Box 0.4.0, Claude Code 2.1.337, an Arch-based Linux laptop (x86_64), 4 December 
 | Claude Code in a box through `cbox`, with a fake token, box home on btrfs | The new box stopped once (`B0122`). `cbox` started it again. Anthropic refused the fake token, so the route worked ([`captured/04-claude-fake-token-btrfs.txt`](captured/04-claude-fake-token-btrfs.txt)). |
 | `install.sh --uninstall` | It deleted the launcher, the profiles, and the cbox folder |
 | Claude Code with a real subscription token, started in a terminal, two accounts on one folder, box home on btrfs | Without the `platform.claude.com` rules, Claude Code stopped with `Failed to connect to platform.claude.com: ERR_PROXY_TUNNEL`, and `box runs history <box ID> --deny` showed `net:connect platform.claude.com:443 <default-deny>`. With the rules, Claude Code started. |
+| The installer again with two subscription accounts, after the status line and the shared and account files were added | 34 of 34 `PASS`, with N07 and S22 |
+| `statusline.sh` in Box's shell, with sample input, through `/bin/sh` and through Box's shell | Three lines, with the account, the git branch, and the limits |
+| The status line in a real Claude Code session in a box | **Not tested yet**. The test stopped at the folder trust question. |
 | The Layer D deny rules with a real token | **Not tested yet** |
 | macOS | **Not tested** |
 

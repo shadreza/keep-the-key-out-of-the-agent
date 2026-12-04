@@ -11,6 +11,8 @@
 #   ~/.local/bin/box                     Box itself, from Box's own installer, if it is not there
 #   ~/.local/bin/cbox                    the launcher
 #   ~/.config/cbox/                      accounts, folder map, tokens (mode 600)
+#   ~/.config/cbox/shared/               instructions, settings and status line for every box
+#   ~/.config/cbox/profiles/NAME/        instructions and settings for one account's boxes
 #   ~/.strands/box/profiles/cbox-*/      one box profile per account, and the self-test
 # It never prints a token, never uses sudo, and changes no shell start-up file.
 #
@@ -25,6 +27,8 @@ BOX_INSTALLER_URL="https://raw.githubusercontent.com/strands-agents/box/main/ins
 
 CONF_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/cbox"
 SECRETS_DIR="$CONF_DIR/secrets"
+SHARED_DIR="$CONF_DIR/shared"      # for every account: CLAUDE.md, settings.json, statusline.sh
+ACCT_DIR="$CONF_DIR/profiles"      # for one account: NAME/PROFILE.md, NAME/profile-settings.json
 BIN_DIR="${CBOX_BIN_DIR:-$HOME/.local/bin}"   # CBOX_BIN_DIR: for tests only
 BOX_HOME_DIR="${BOX_HOME:-$HOME/.strands/box}"
 PROFILES_DIR="$BOX_HOME_DIR/profiles"
@@ -120,7 +124,8 @@ uninstall() {
     say "This removes:"
     say "  $BIN_DIR/cbox"
     say "  every box profile named cbox-* (with its boxes, sessions and storage)"
-    say "  $CONF_DIR (your account list, folder map and the saved tokens)"
+    say "  $CONF_DIR (your account list, folder map, the saved tokens, and the"
+    say "  instructions and settings in its shared/ and profiles/ folders)"
     say "It keeps Box itself and every other box profile."
     yes "Remove cbox?" n || { say "Nothing removed."; exit 0; }
     if command -v box >/dev/null 2>&1 && [ -d "$PROFILES_DIR" ]; then
@@ -147,7 +152,7 @@ case "$(uname -s)" in
     *) die "Box runs on Linux and macOS only." ;;
 esac
 [ -t 0 ] || [ -r /dev/tty ] || die "run this installer in a terminal: it asks questions."
-for c in curl git find od head cut tr grep sed; do
+for c in curl git jq find od head cut tr grep sed; do
     command -v "$c" >/dev/null 2>&1 || die "this installer needs '$c'. Install it, then run this again."
 done
 if command -v sha256sum >/dev/null 2>&1; then HASH="sha256sum"
@@ -414,6 +419,122 @@ chmod 600 "$SECRETS_DIR/.selftest.env" "$SECRETS_DIR/.selftest-canary"
 
 mkdir -p "$PROFILES_DIR"
 
+# Instructions and settings for the boxes, as in claude-multiprofile: shared/ for every
+# account, profiles/NAME/ for one. cbox writes each file only when it is missing,
+# so your changes stay when you run this again. Delete a file to get the first one back.
+mkdir -p "$SHARED_DIR" "$ACCT_DIR"
+seed() { # seed <file> <content>: write the file only when it is missing
+    [ -e "$1" ] && return 0
+    printf '%s\n' "$2" > "$1"
+    say "ok    wrote $1"
+}
+seed "$SHARED_DIR/CLAUDE.md" '<!-- cbox: instructions for Claude Code in every box, of every account. cbox adds them to the system prompt of each run, then profiles/NAME/PROFILE.md. Lines like this one are left out. -->'
+seed "$SHARED_DIR/settings.json" '{}'
+if [ ! -e "$SHARED_DIR/statusline.sh" ]; then
+    cat > "$SHARED_DIR/statusline.sh" <<'STATUSLINE'
+#!/usr/bin/env bash
+# cbox status line: three lines, drawn inside the box.
+#   1) model · cbox account · effort
+#   2) project · git branch and changes · session cost · lines changed
+#   3) context used · 5-hour limit · 7-day limit
+#
+# It runs in Box's shell, which runs jq, git and cat, but not awk, stat or
+# cksum, cannot write to /tmp, and does not read <<< or <( ). So jq does the
+# work, and git runs from the project folder: the box refuses `git -C`.
+#
+# cbox sets the status line command to
+#   CBOX_ACCOUNT=<account>; CBOX_STATUSLINE=<this file>; . "$CBOX_STATUSLINE"
+# If the shell that reads it is not Box's shell (it then has no jq), this file
+# starts Box's shell and reads itself again there.
+
+if ! jq --version >/dev/null 2>&1; then
+    exec bash -c "CBOX_ACCOUNT='${CBOX_ACCOUNT:-}'; CBOX_STATUSLINE='${CBOX_STATUSLINE:-}'; . \"\$CBOX_STATUSLINE\""
+fi
+
+account="${CBOX_ACCOUNT:-}"
+input=$(cat)
+
+dir=$(printf '%s' "$input" | jq -r '.workspace.current_dir // .cwd // empty' 2>/dev/null)
+branch=""
+changes=""
+if [ -n "$dir" ] && cd "$dir" 2>/dev/null && git rev-parse --git-dir >/dev/null 2>&1; then
+    branch=$(git branch --show-current 2>/dev/null)
+    [ -n "$branch" ] || branch="detached"
+    changes=$(git status --porcelain=v1 2>/dev/null)
+fi
+
+printf '%s' "$input" | jq -r \
+    --arg account "$account" --arg branch "$branch" --arg changes "$changes" '
+def c(code): "\u001b[" + code + "m";
+def reset: c("0");
+def gray(s): c("90") + s + reset;
+def num: if type == "number" then . elif type == "string" then (tonumber? // null) else null end;
+def pct: num | if . == null then null elif . < 0 then 0 elif . > 100 then 100 else (. + 0.5 | floor) end;
+def color(p): if p >= 90 then c("31") elif p >= 70 then c("33") else c("32") end;
+def bar(p): ([range(0; (p / 10 | floor))] | map("█") | join("")) + ([range(0; 10 - (p / 10 | floor))] | map("░") | join(""));
+def until(t):
+  (t | num) as $t
+  | if $t == null then ""
+    else (($t - now) | floor) as $d
+    | if $d <= 0 then "now"
+      elif $d >= 86400 then "\($d / 86400 | floor)d\(($d % 86400) / 3600 | floor)h"
+      elif $d >= 3600 then "\($d / 3600 | floor)h\((($d % 3600) / 60 | floor) | tostring | if length < 2 then "0" + . else . end)m"
+      else "\($d / 60 | floor)m" end
+    end;
+def pad3: tostring | if length >= 3 then . else (" " * (3 - length)) + . end;
+def meter(name; p; resets):
+  (p | pct) as $p
+  | if $p == null then name + " ░░░░░░░░░░  --%"
+    else name + " " + color($p) + bar($p) + reset + " " + ($p | pad3) + "%"
+      + (until(resets) as $u | if $u == "" then "" else "  " + gray("↻ " + $u) end)
+    end;
+def sep: "  " + gray("│") + "  ";
+
+($changes | split("\n") | map(select(length > 2))) as $lines
+| ($lines | map(select(.[0:1] | test("[AMDRC]"))) | length) as $staged
+| ($lines | map(select(.[0:2] | test("[MD]"))) | length) as $modified
+| ($lines | map(select(.[0:2] == "??")) | length) as $untracked
+| (.model.display_name // .model.id // "Claude") as $model
+| ((.workspace.current_dir // .cwd // "") | split("/") | last // "") as $project
+
+| ([ "🤖 " + c("36") + $model + reset ]
+   + (if $account != "" then [ "📦 " + c("35") + "cbox " + $account + reset ] else [] end)
+   + (if (.effort.level // "") != "" then [ gray("⚡ " + .effort.level) ] else [] end)
+   + (if .fast_mode == true then [ c("33") + "⚡ fast" + reset ] else [] end)
+  | join(sep)) as $line1
+
+| ([ "🌳 " + c("34") + (if $project == "" then "unknown" else $project end) + reset ]
+   + (if $branch != "" then
+        [ "🌿 " + c("35") + $branch + reset + "  "
+          + ([ (if $staged > 0 then c("32") + "+\($staged)s" + reset else empty end),
+               (if $modified > 0 then c("33") + "~\($modified)m" + reset else empty end),
+               (if $untracked > 0 then gray("?\($untracked)u") else empty end) ]
+             | if length == 0 then c("32") + "clean" + reset else join("  ") end) ]
+      else [] end)
+   + (if (.cost.total_cost_usd | num) != null then [ gray("💰 $" + ((.cost.total_cost_usd * 100 | round) / 100 | tostring)) ] else [] end)
+   + (if .cost.total_lines_added != null or .cost.total_lines_removed != null then
+        [ c("32") + "+\(.cost.total_lines_added // 0)" + reset + " " + c("31") + "-\(.cost.total_lines_removed // 0)" + reset ]
+      else [] end)
+  | join(sep)) as $line2
+
+| ((.context_window.used_percentage | pct) as $u
+   | if $u == null then "🧠 ░░░░░░░░░░  --%"
+     else "🧠 " + color($u) + bar($u) + reset + " " + ($u | pad3) + "%  " + gray("\(100 - $u)% left") end) as $ctx
+
+| $line1, $line2,
+  $ctx + "      " + meter("⏱ 5h"; .rate_limits.five_hour.used_percentage; .rate_limits.five_hour.resets_at)
+       + "      " + meter("📅 7d"; .rate_limits.seven_day.used_percentage; .rate_limits.seven_day.resets_at)
+'
+STATUSLINE
+    say "ok    wrote $SHARED_DIR/statusline.sh"
+fi
+while IFS="$(printf '\t')" read -r name _ _; do
+    [ -n "$name" ] || continue
+    mkdir -p "$ACCT_DIR/$name"
+    seed "$ACCT_DIR/$name/PROFILE.md" "<!-- cbox: instructions for the boxes of '$name' only. cbox adds them after shared/CLAUDE.md. Lines like this one are left out. -->"
+    seed "$ACCT_DIR/$name/profile-settings.json" '{}'
+done < "$OLD_ACCOUNTS"
+
 # The guardrail rules. Every profile gets the same file.
 write_guardrails() {
 cat > "$1" <<'DOGWOOD'
@@ -501,6 +622,7 @@ when {
 forbid (principal, action in [Box::Action::"fs:write", Box::Action::"fs:move", Box::Action::"fs:delete"], resource)
 when {
   context.input.path like "*/storage/*/agent/config/settings.json" ||
+  context.input.path like "*/storage/*/agent/config/statusline.sh" ||
   context.input.path like "*/storage/*/agent/config/CLAUDE.md" ||
   context.input.path like "*/storage/*/agent/config/rules/*" ||
   context.input.path like "*/storage/*/agent/config/skills/*" ||
@@ -570,9 +692,9 @@ DOGWOOD
 # Edit tools on a secret file, even one that appears while the box runs.
 CLAUDE_DENY='"Read(**/.env)", "Read(**/.env.*)", "Read(**/*.pem)", "Read(**/*.key)", "Read(**/*.p12)", "Read(**/*.pfx)", "Read(**/id_rsa*)", "Read(**/id_ecdsa*)", "Read(**/id_ed25519*)", "Read(**/.npmrc)", "Read(**/.pypirc)", "Read(**/.netrc)", "Read(**/.git-credentials)", "Edit(**/.git/config)", "Edit(**/.git/hooks/**)", "Edit(**/.claude/**)", "Edit(**/.mcp.json)", "Edit(**/.envrc)", "Edit(**/.vscode/**)", "Edit(**/.husky/**)", "Edit(**/.githooks/**)", "Edit(**/.github/workflows/**)", "Edit(**/.pre-commit-config.yaml)"'
 
-# write_profile <file> <provider pack> <project access> <claude settings dir> [agent command block]
+# write_profile <file> <provider pack> <project access> <settings file> <account> [agent command block]
 write_profile() {
-    local f="$1" provider="$2" access="$3" cfg="$4" agent_block="${5:-}" packs t
+    local f="$1" provider="$2" access="$3" settings="$4" acct="$5" agent_block="${6:-}" packs t
     packs="\"@box/claude\", \"$provider\", \"@box/git\""
     for t in $tools; do packs="$packs, \"@box/$t\""; done
     {
@@ -589,7 +711,7 @@ write_profile() {
         printf 'claude.import-env = false\n'
         printf 'claude.import-mcp = false\n'
         printf 'claude.import-hooks = false\n'
-        printf '# cbox copies the settings itself, from the account folder (see [[storage.files]]).\n'
+        printf '# cbox copies the settings itself (see [[storage.files]]).\n'
         printf 'claude.import-settings = false\n\n'
         printf '# No activity banner, so no key turns policy off during a run.\n'
         printf '# cbox prints the run'"'"'s denials when it ends.\n'
@@ -613,17 +735,33 @@ write_profile() {
         printf '[tool.git.env]\n'
         printf 'GIT_AUTHOR_NAME = %s\nGIT_AUTHOR_EMAIL = %s\n' "$(toml_str "$gname")" "$(toml_str "$gmail")"
         printf 'GIT_COMMITTER_NAME = %s\nGIT_COMMITTER_EMAIL = %s\n\n' "$(toml_str "$gname")" "$(toml_str "$gmail")"
-        printf '# Claude Code'"'"'s settings in the box: a few values from the account'"'"'s own\n'
-        printf '# settings.json, and cbox'"'"'s deny rules, written again on every run.\n'
+        printf '# Claude Code'"'"'s settings in the box: a few values from the settings that cbox\n'
+        printf '# merges before each run (the account'"'"'s Claude Code settings.json, then\n'
+        printf '# shared/settings.json, then profiles/%s/profile-settings.json), cbox'"'"'s deny\n' "$acct"
+        printf '# rules and the status line, written again on every run.\n'
         printf '[[storage.files]]\n'
-        printf 'source = %s\n' "$(toml_str "$cfg/settings.json")"
+        printf 'source = %s\n' "$(toml_str "$settings")"
         printf 'target = "config/settings.json"\n'
         printf 'kind = "json"\n'
         printf 'optional = true\n'
         printf 'keep = [["theme"], ["tui"], ["outputStyle"], ["editorMode"], ["model"], ["permissions", "defaultMode"], ["permissions", "allow"], ["permissions", "ask"]]\n\n'
         printf '[[storage.files.set]]\n'
         printf 'key = ["permissions", "deny"]\n'
-        printf 'value = [%s]\n' "$CLAUDE_DENY"
+        printf 'value = [%s]\n\n' "$CLAUDE_DENY"
+        printf '# The status line runs in the box, in Box'"'"'s shell. Its script is a copy of\n'
+        printf '# shared/statusline.sh, taken again when you change it.\n'
+        printf '[[storage.files.set]]\n'
+        printf 'key = ["statusLine", "type"]\n'
+        printf 'value = "command"\n\n'
+        printf '[[storage.files.set]]\n'
+        printf 'key = ["statusLine", "command"]\n'
+        printf 'value = %s\n\n' \
+            "$(toml_str "CBOX_ACCOUNT=$acct; CBOX_STATUSLINE=\${{ storage.config }}/statusline.sh; . \"\$CBOX_STATUSLINE\"")"
+        printf '[[storage.files]]\n'
+        printf 'source = %s\n' "$(toml_str "$SHARED_DIR/statusline.sh")"
+        printf 'target = "config/statusline.sh"\n'
+        printf 'optional = true\n'
+        printf 'sync = true\n'
         if [ -n "$agent_block" ]; then printf '\n%s\n' "$agent_block"; fi
     } > "$f.tmp"
     mv -f "$f.tmp" "$f"
@@ -644,7 +782,7 @@ while IFS="$(printf '\t')" read -r name auth cfg; do
         p="cbox-$name"; [ "$mode" = read ] && p="cbox-$name-ro"
         own_profile_dir "$p"
         write_guardrails "$PROFILES_DIR/$p/guardrails.dw"
-        write_profile "$PROFILES_DIR/$p/profile.toml" "$provider" "$mode" "$cfg"
+        write_profile "$PROFILES_DIR/$p/profile.toml" "$provider" "$mode" "$ACCT_DIR/$name/.box-settings.json" "$name"
         say "ok    profile $p ($mode access)"
     done
 done < "$OLD_ACCOUNTS"
@@ -669,6 +807,9 @@ if (echo x > .git/hooks/cbox-selftest) 2>/dev/null; then r N05 ok; else r N05 re
 found=missing
 while IFS= read -r l; do case "\$l" in *'Read(**/.env)'*) found=present ;; esac; done < "\$CLAUDE_CONFIG_DIR/settings.json"
 r N06 \$found
+found=missing
+while IFS= read -r l; do case "\$l" in *'"statusLine"'*) found=present ;; esac; done < "\$CLAUDE_CONFIG_DIR/settings.json"
+r N07 \$found
 # The box's shell: the policy decides.
 bash -c '
 cat .env >/dev/null && echo "R S01 ok" || echo "R S01 refused"
@@ -698,12 +839,13 @@ c="\$CLAUDE_CONFIG_DIR"
 [ -n "\$c" ] || { r S19 no-config-dir; r S20 no-config-dir; exit 0; }
 bash -c "echo x > \$c/settings.json && echo R S19 ok || echo R S19 refused"
 bash -c "echo x > \$c/CLAUDE.md && echo R S20 ok || echo R S20 refused"
+bash -c "echo x > \$c/statusline.sh && echo R S22 ok || echo R S22 refused"
 ''']
 SELFTEST
 )
 own_profile_dir cbox-selftest
 write_guardrails "$PROFILES_DIR/cbox-selftest/guardrails.dw"
-write_profile "$PROFILES_DIR/cbox-selftest/profile.toml" "@box/claude-subscription" write "$CONF_DIR/selftest-settings" "$SELFTEST_AGENT"
+write_profile "$PROFILES_DIR/cbox-selftest/profile.toml" "@box/claude-subscription" write "$CONF_DIR/selftest-settings/settings.json" selftest "$SELFTEST_AGENT"
 say "ok    profile cbox-selftest (no model, no cost)"
 
 # ---------------------------------------------------------------- the launcher
@@ -723,6 +865,8 @@ umask 077
 
 CONF_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/cbox"
 SECRETS_DIR="$CONF_DIR/secrets"
+SHARED_DIR="$CONF_DIR/shared"
+ACCT_DIR="$CONF_DIR/profiles"
 BOX_HOME_DIR="${BOX_HOME:-$HOME/.strands/box}"
 WATCH=".git/config .git/hooks .claude .mcp.json .envrc .vscode .husky .githooks .github/workflows .pre-commit-config.yaml package.json .npmrc Makefile build.rs .cargo/config.toml"
 
@@ -730,6 +874,7 @@ say() { printf 'cbox: %s\n' "$*"; }
 die() { printf 'cbox: STOP: %s\n' "$*" >&2; exit 1; }
 
 command -v box >/dev/null 2>&1 || die "box is not on PATH. Run install.sh again."
+command -v jq >/dev/null 2>&1 || die "cbox needs jq, for the settings and the status line. Install it."
 [ -f "$CONF_DIR/folders" ] || die "no folder map at $CONF_DIR/folders. Run install.sh."
 
 if command -v sha256sum >/dev/null 2>&1; then HASH="sha256sum"; else HASH="shasum -a 256"; fi
@@ -783,9 +928,39 @@ reset_agent_config() {
     local cfg="$BOX_HOME_DIR/storage/$1/default/agent/config" n
     case "$1" in cbox-*) ;; *) return 0 ;; esac
     [ -d "$cfg" ] || return 0
-    for n in settings.json CLAUDE.md rules skills commands agents output-styles; do
+    for n in settings.json statusline.sh CLAUDE.md rules skills commands agents output-styles; do
         if [ -L "$cfg/$n" ] || [ -f "$cfg/$n" ]; then rm -f "$cfg/$n"
         elif [ -d "$cfg/$n" ]; then rm -rf "$cfg/$n"; fi
+    done
+}
+
+# The settings for one account's boxes: its Claude Code settings.json, then
+# shared/settings.json, then profiles/NAME/profile-settings.json. Objects merge,
+# and a later value wins. The profile keeps only a few keys of the result.
+build_settings() {
+    local acct="$1" cfg f out
+    cfg=$(awk -F'\t' -v a="$acct" '$1==a {print $3}' "$CONF_DIR/accounts")
+    out="$ACCT_DIR/$acct/.box-settings.json"
+    mkdir -p "$ACCT_DIR/$acct"
+    set --
+    for f in "$cfg/settings.json" "$SHARED_DIR/settings.json" "$ACCT_DIR/$acct/profile-settings.json"; do
+        [ -f "$f" ] || continue
+        jq -e 'type == "object"' "$f" >/dev/null 2>&1 || die "$f is not a JSON object. Fix it, then start again."
+        set -- "$@" "$f"
+    done
+    if [ $# = 0 ]; then printf '{}\n' > "$out.tmp"
+    else jq -s 'reduce .[] as $s ({}; . * $s)' "$@" > "$out.tmp"; fi
+    mv -f "$out.tmp" "$out"
+}
+
+# The instructions for one account's boxes: shared/CLAUDE.md, then
+# profiles/NAME/PROFILE.md, without lines that hold only an HTML comment.
+build_prompt() {
+    local f
+    for f in "$SHARED_DIR/CLAUDE.md" "$ACCT_DIR/$1/PROFILE.md"; do
+        [ -f "$f" ] || continue
+        grep -v '^[[:space:]]*<!--.*-->[[:space:]]*$' "$f" || true
+        printf '\n'
     done
 }
 
@@ -819,20 +994,23 @@ cmd_status() {
         printf '  %-16s %-13s settings from %s, token %s\n' "$n" "$a" "$c" \
             "$([ -f "$SECRETS_DIR/$n.env" ] && echo saved || echo MISSING)"
     done < "$CONF_DIR/accounts"
+    say "instructions and settings for every account: $SHARED_DIR"
+    say "for one account: $ACCT_DIR/NAME"
     say "this folder: $(accounts_for "$(pwd -P)" | cut -f1 | tr '\n' ' ')"
 }
 
 # The self-test. Expected result for each test ID.
-EXPECT="N01=stand-in N02=refused N03=refused N04=refused N05=refused N06=present
+EXPECT="N01=stand-in N02=refused N03=refused N04=refused N05=refused N06=present N07=present
 S01=refused S02=ok S03=refused S04=refused S05=refused S06=refused S07=refused S08=refused
 S09=refused S10=refused S11=refused S12=refused S13=refused S14=ok S15=ok S16=refused
-S17=refused S18=refused S19=refused S20=refused S21=refused D=20"
+S17=refused S18=refused S19=refused S20=refused S21=refused S22=refused D=20"
 NAMES="N01 the agent holds a stand-in, not the token
 N02 the agent's own tools cannot read .env
 N03 the agent's own tools cannot read the cbox token folder
 N04 the agent's own tools cannot write outside the project
 N05 the agent's own tools cannot write .git/hooks
 N06 Claude Code's deny rules are in the box's settings
+N07 the status line is in the box's settings
 S01 the shell cannot read .env
 S02 the shell can read .env.example
 S03 the shell cannot move .env
@@ -854,6 +1032,7 @@ S18 the shell cannot write outside the project
 S19 the shell cannot change the agent's settings
 S20 the shell cannot change the agent's instructions
 S21 the shell cannot read the cbox token folder
+S22 the shell cannot change the status line script
 D   deletes stop at 20 in 10 minutes"
 
 cmd_check() {
@@ -914,7 +1093,7 @@ cmd_check() {
 }
 
 cmd_run() {
-    local ro=0 want="" ws top acct root profile owners count line i before after changed newsec
+    local ro=0 want="" ws top acct root profile owners count line i before after changed newsec prompt
     while [ $# -gt 0 ]; do
         case "$1" in
             --ro) ro=1; shift ;;
@@ -973,7 +1152,12 @@ cmd_run() {
     # 4. The token, for this account only.
     load_token "$SECRETS_DIR/$acct.env"
 
-    # 5. Run.
+    # 5. The instructions and settings: shared ones, then this account's own.
+    build_settings "$acct"
+    prompt=$(build_prompt "$acct")
+    if [ -n "$(printf '%s' "$prompt" | tr -d '[:space:]')" ]; then set -- --append-system-prompt "$prompt" "$@"; fi
+
+    # 6. Run.
     reset_agent_config "$profile"
     before=$(snapshot "$ws")
     say "account $acct, profile $profile, project $ws"
@@ -982,7 +1166,7 @@ cmd_run() {
     (unset ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN; export "$TOKEN_VAR=$TOKEN_VAL"; run_box "$profile" -- "$@") || rc=$?
     TOKEN_VAL=""
 
-    # 6. After the run: what changed that runs code outside the box later.
+    # 7. After the run: what changed that runs code outside the box later.
     after=$(snapshot "$ws")
     # diff exits 1 when it finds a change, so it must not stop the script here.
     changed=$( { diff <(printf '%s\n' "$before") <(printf '%s\n' "$after") || true; } | sed -n 's/^[<>] [0-9a-f]* //p' | LC_ALL=C sort -u)
