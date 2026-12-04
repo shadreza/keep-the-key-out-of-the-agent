@@ -154,7 +154,7 @@ These entries apply to each process in the box, also to Claude Code's own Read a
 | `[filesystem] deny` on `.env`, `.env.local`, `.env.development`, `.env.production`, `.env.test`, `.env.staging` | No process can read these files when they are in the project at the start. | N02 |
 | `[filesystem] deny_write` on `.git/hooks`, `.claude`, `.vscode`, `.husky`, `.githooks`, `.github/workflows` | No process can change these folders. | N05, S05 |
 | `[project] access = "read"` in the `-ro` profile | The agent cannot change the project. | Loads (P) |
-| `claude.import-env`, `import-mcp`, `import-hooks`, `import-settings` = `false` | No variable from your shell, no MCP server, and no hook comes into the box. cbox copies the settings itself. | Loads (P), N07 |
+| `claude.import-env`, `import-mcp`, `import-hooks`, `import-settings` = `false` | No variable from your shell, no MCP server, and no hook comes into the box. cbox copies the settings itself. | Loads (P), N07, N08 |
 | `[banner] enabled = false` | No key in the box turns the policy off during a run. | Loads (P) |
 | `[tool.git.env]` | Commits in the box have your name and email. | S14 |
 
@@ -241,7 +241,7 @@ The installer writes each file only when it is not there. Thus, your changes sta
 
 **Settings.** Before each run, `cbox` merges three files into `profiles/<name>/.box-settings.json`: the account's own Claude Code `settings.json`, then `shared/settings.json`, then `profile-settings.json`. A value in a later file replaces the same value in an earlier file. The box keeps only these keys of the result: `theme`, `tui`, `outputStyle`, `editorMode`, `model`, and the permission mode, `allow`, and `ask` rules. cbox's deny list replaces the `deny` rules. A key such as `hooks`, `env`, or `apiKeyHelper` does not go into the box.
 
-**Status line.** The profile sets `statusLine` in the box's settings, and Box copies `shared/statusline.sh` into the box's storage. The status line shows the model, the cbox account, the effort, the project, the git branch and changes, the cost, the lines changed, the context, and the 5-hour and 7-day limits. The script runs in the box, in Box's shell. That shell runs `jq`, `git`, `date`, `cut`, and `tr`. It refuses `awk`, `stat`, `cksum`, and writes to `/tmp`, and it does not read `<<<` or `<( )`. Also, the git rules refuse `git -C`. A status line script from outside the box usually uses these items, and it does not work in the box. If you change `statusline.sh`, obey these limits. `cbox` needs `jq` on your machine.
+**Status line.** The profile sets `statusLine` in the box's settings, and Box copies `shared/statusline.sh` into the box's storage. The status line shows the model, the cbox account, the effort, the project, the git branch and changes, the cost, the lines changed, the context, and the 5-hour and 7-day limits. The script runs in the box, in Box's shell. That shell runs `jq`, `git`, `date`, `cut`, and `tr`. It refuses `awk`, `stat`, `cksum`, and writes to `/tmp`, and it does not read `<<<` or `<( )`. Its `jq` is part of the shell. That `jq` has no `--version`, and it stops on `.a.b` when `.a` is not there. Also, the git rules refuse `git -C`. A status line script from outside the box usually uses these items, and it does not work in the box. If you change `statusline.sh`, obey these limits, and type `cbox check`. Test N08 starts the status line as Claude Code starts it. `cbox` needs `jq` on your machine.
 
 ### Claude in Chrome
 
@@ -330,7 +330,7 @@ Box 0.4.0, Claude Code 2.1.337, an Arch-based Linux laptop (x86_64), 4 December 
 | Claude Code with a real subscription token, started in a terminal, two accounts on one folder, box home on btrfs | Without the `platform.claude.com` rules, Claude Code stopped with `Failed to connect to platform.claude.com: ERR_PROXY_TUNNEL`, and `box runs history <box ID> --deny` showed `net:connect platform.claude.com:443 <default-deny>`. With the rules, Claude Code started. |
 | The installer again with two subscription accounts, after the status line and the shared and account files were added | 34 of 34 `PASS`, with N07 and S22 |
 | `statusline.sh` in Box's shell, with sample input, through `/bin/sh` and through Box's shell | Three lines, with the account, the git branch, and the limits |
-| The status line in a real Claude Code session in a box | **Not tested yet**. The test stopped at the folder trust question. |
+| The status line in a real Claude Code session in a box | The first version did not show. Its test for `jq` used `jq --version`, which Box's `jq` refuses. Test N08 now finds this. 35 of 35 `PASS` after the fix. |
 | Claude in Chrome: the installer with `y`, the profiles, and the socket folder in a box | 34 of 34 `PASS`. In a box, a shell could see and write the socket folder. A write to another `/tmp` path did not go to the host. |
 | Claude in Chrome with a real extension, through `cbox` | **Not tested yet** |
 | The Layer D deny rules with a real token | **Not tested yet** |

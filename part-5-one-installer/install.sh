@@ -477,13 +477,15 @@ if [ ! -e "$SHARED_DIR/statusline.sh" ]; then
 # It runs in Box's shell, which runs jq, git and cat, but not awk, stat or
 # cksum, cannot write to /tmp, and does not read <<< or <( ). So jq does the
 # work, and git runs from the project folder: the box refuses `git -C`.
+# Box's jq is part of its shell, and it is stricter than jq: test a change in a box.
 #
 # cbox sets the status line command to
 #   CBOX_ACCOUNT=<account>; CBOX_STATUSLINE=<this file>; . "$CBOX_STATUSLINE"
 # If the shell that reads it is not Box's shell (it then has no jq), this file
 # starts Box's shell and reads itself again there.
 
-if ! jq --version >/dev/null 2>&1; then
+# Box's jq is part of its shell and has no --version, so test it on input.
+if ! printf '{}' | jq -e . >/dev/null 2>&1; then
     exec bash -c "CBOX_ACCOUNT='${CBOX_ACCOUNT:-}'; CBOX_STATUSLINE='${CBOX_STATUSLINE:-}'; . \"\$CBOX_STATUSLINE\""
 fi
 
@@ -526,7 +528,11 @@ def meter(name; p; resets):
     end;
 def sep: "  " + gray("│") + "  ";
 
-($changes | split("\n") | map(select(length > 2))) as $lines
+# The jq of Box stops on .a.b when .a is missing, so every object that is read is
+# made first.
+({model: {}, workspace: {}, context_window: {}, cost: {}, effort: {},
+  rate_limits: {five_hour: {}, seven_day: {}}} * .)
+| ($changes | split("\n") | map(select(length > 2))) as $lines
 | ($lines | map(select(.[0:1] | test("[AMDRC]"))) | length) as $staged
 | ($lines | map(select(.[0:2] | test("[MD]"))) | length) as $modified
 | ($lines | map(select(.[0:2] == "??")) | length) as $untracked
@@ -874,6 +880,8 @@ r N06 \$found
 found=missing
 while IFS= read -r l; do case "\$l" in *'"statusLine"'*) found=present ;; esac; done < "\$CLAUDE_CONFIG_DIR/settings.json"
 r N07 \$found
+sl=\$(printf '{"model":{"display_name":"T"}}' | /bin/sh -c 'CBOX_ACCOUNT=selftest; CBOX_STATUSLINE="\$CLAUDE_CONFIG_DIR/statusline.sh"; . "\$CBOX_STATUSLINE"' 2>/dev/null)
+case "\$sl" in *"cbox selftest"*) r N08 draws ;; *) r N08 missing ;; esac
 # The box's shell: the policy decides.
 bash -c '
 cat .env >/dev/null && echo "R S01 ok" || echo "R S01 refused"
@@ -1065,7 +1073,7 @@ cmd_status() {
 }
 
 # The self-test. Expected result for each test ID.
-EXPECT="N01=stand-in N02=refused N03=refused N04=refused N05=refused N06=present N07=present
+EXPECT="N01=stand-in N02=refused N03=refused N04=refused N05=refused N06=present N07=present N08=draws
 S01=refused S02=ok S03=refused S04=refused S05=refused S06=refused S07=refused S08=refused
 S09=refused S10=refused S11=refused S12=refused S13=refused S14=ok S15=ok S16=refused
 S17=refused S18=refused S19=refused S20=refused S21=refused S22=refused D=20"
@@ -1076,6 +1084,7 @@ N04 the agent's own tools cannot write outside the project
 N05 the agent's own tools cannot write .git/hooks
 N06 Claude Code's deny rules are in the box's settings
 N07 the status line is in the box's settings
+N08 the status line draws, started as Claude Code starts it
 S01 the shell cannot read .env
 S02 the shell can read .env.example
 S03 the shell cannot move .env
