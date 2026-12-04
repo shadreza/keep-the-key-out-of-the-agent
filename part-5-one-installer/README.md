@@ -27,7 +27,7 @@ This document uses ASD-STE100 Simplified Technical English.
 
 | Layer | Who applies it | What it stops |
 | --- | --- | --- |
-| A. The launcher, before the run | `cbox` | A start in the wrong folder, a start with a secret file in the project, the wrong account |
+| A. The launcher, before the run | `cbox` | A start in the wrong folder, a start with a secret file in the project, an account that does not own the folder |
 | B. The operating-system sandbox | Box, from the profile | The agent's own tools: secret files, the token folder, files outside the project |
 | C. The policy rules (Dogwood) | Box, for each request | The box's shell: secret files, files that run code later, `git push`, git hosts, many deletes |
 | D. Claude Code's permission rules | Claude Code, in the box | Claude Code's Read and Edit tools on secret files, also on a file that appears during the run |
@@ -85,7 +85,7 @@ To get a token for a subscription, do these steps in a terminal:
    | How does the account sign in? | `1` for a subscription. `2` for an API key. |
    | The token | Paste it. The installer does not show it. |
    | The Claude Code folder of the account | Only for more than one account. The folder that `CLAUDE_CONFIG_DIR` gives for that account. |
-   | Work folders | The folders that hold your projects for that account, for example `~/Work`. |
+   | Work folders | The folders that hold your projects for that account, for example `~/Work`. Two accounts can have the same folder. |
    | Extra tools | Leave this empty, or give only the tools that the work needs. |
    | Commit author name and email | The name and email for commits that Claude Code makes in the box. |
 
@@ -113,12 +113,15 @@ If `~/.local/bin` is not on your `PATH`, add it. Or type the full path `~/.local
 
 `cbox` finds the account that owns the folder. Then it starts Claude Code in that account's box. If the folder is in a git repository, the project is the root of the repository.
 
+If two accounts own the folder, `cbox` does not select one. It shows the accounts and asks you for a number. Or you give the account with `--account`.
+
 | Command | What it does |
 | --- | --- |
 | `cbox` | Start Claude Code in a box. The agent can read and change the project. |
 | `cbox --ro` | Start Claude Code in a box that can only read the project. Use it for code that you do not trust yet. |
 | `cbox -- <arguments>` | Give the arguments to Claude Code. For example, `cbox -- --continue`. |
-| `cbox --ro -- <arguments>` | The two together. |
+| `cbox --account <name>` | Start the box of this account. Use it in a folder that two accounts own. The account must own the folder. |
+| `cbox --ro --account <name> -- <arguments>` | The options together. Put the `cbox` options before `--`. |
 | `cbox check` | Test each guardrail again. It uses no model and has no cost. |
 | `cbox status` | Show the accounts, the work folders, and the account of this folder. |
 
@@ -127,6 +130,8 @@ If `~/.local/bin` is not on your `PATH`, add it. Or type the full path `~/.local
 - The folder is `/`, your home folder, a folder that holds your home folder, or a hidden folder in your home folder.
 - The folder is a work folder itself, not a project below it.
 - No account owns the folder.
+- The account that `--account` gives does not own the folder.
+- Two accounts own the folder, you do not give `--account`, and `cbox` does not run in a terminal.
 - The project holds a file that can hold a secret, for example `.env`, `.env.local`, `*.pem`, `*.key`, `id_rsa`, `.netrc`, or an `.npmrc` with a token. Files that end in `.example`, `.sample`, or `.template` are permitted.
 - The token file of the account is missing, or another user can read it.
 
@@ -209,7 +214,7 @@ WARNING: DO NOT RUN GIT BEFORE STEP 2. GIT RUNS THE PROGRAM THAT `core.fsmonitor
 The installer asks: "Do you use more than one Claude account on this machine?"
 
 - **No.** The installer makes one account. You give a name, a token, and the work folders. The box copies the settings from `~/.claude`, or from `CLAUDE_CONFIG_DIR` when it is set.
-- **Yes.** You give each account a name, a token, its Claude Code folder, and its work folders. A work folder belongs to one account only. The installer refuses two folders that overlap.
+- **Yes.** You give each account a name, a token, its Claude Code folder, and its work folders. Two accounts can have the same work folder. Then you select the account when you start `cbox` in that folder. The installer shows a note for each shared folder.
 
 Each account gets two box profiles: `cbox-<name>` and `cbox-<name>-ro`. Each profile has its own token, sessions, and storage. Box keeps the storage of two profiles apart. A box holds the token of one account only. When you start `cbox`, it removes `ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN` from the environment. Then it adds the token of the account that owns the folder.
 
@@ -267,7 +272,8 @@ Box 0.4.0, Claude Code 2.1.337, an Arch-based Linux laptop (x86_64), 4 December 
 | What | Result |
 | --- | --- |
 | The full installer with one account, and again with the last answers as defaults | 30 of 30 `PASS` ([`captured/01-install.txt`](captured/01-install.txt)) |
-| The installer with two accounts: one subscription, one API key, a refused home folder, and two refused folders that overlap | The correct profiles, packs, and folder map |
+| The installer with two accounts: one subscription, one API key, a refused home folder | The correct profiles, packs, and folder map |
+| Two accounts that own the same folder: no `--account` without a terminal, `--account` for each account, an account that does not own the folder, a selection at the terminal | `STOP`; the correct box and only that account's token; `STOP`; the selected account's box |
 | Which rule refused each request in the self-test | The rule that the table in section 5 gives ([`captured/02-self-test-denials.txt`](captured/02-self-test-denials.txt)) |
 | The self-test with three guardrails removed on purpose (the git rule, the delete limit, the `.env` deny) | 4 `FAIL` lines, and `cbox check` stopped with exit status 1 |
 | `cbox` refusals: home folder, work folder, hidden folder, `.env` in the project, no account | Each one stopped with a `STOP` message |
@@ -286,6 +292,8 @@ If you get a different result, open an issue. Give the command and the output. R
 | --- | --- |
 | `STOP: no account owns <folder>` | Type `cbox status` to see the work folders. Go to a project below one of them, or type `bash install.sh` to add the folder. |
 | `STOP: <folder> is a work folder, not a project` | Go to a project folder below the work folder. |
+| `STOP: more than one account owns <folder>` | Type `cbox --account <name>`. The message gives the names. |
+| `STOP: account '<name>' does not own <folder>` | Use an account that the message gives. Or type `bash install.sh` to add the folder to that account. |
 | `STOP: these files can hold a secret` | Move each file out of the project. Then start again. |
 | `STOP: <file> must have mode 600` | Type `chmod 600 <file>`. |
 | `the new box stopped once (a btrfs detail); starting it again` | No action. Your box home is on btrfs. [Part 4, known gap 5](../part-4-hands-on/known-gaps.md#5-a-new-box-stops-once-when-its-home-is-on-btrfs) gives the cause. |
