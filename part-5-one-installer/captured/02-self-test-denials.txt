@@ -1,0 +1,27 @@
+# box runs history <box ID> --deny for the self-test box: each refusal and the rule that made it.
+# Same run date and versions as 01-install.txt.
+
+TIME (UTC)	RESULT	ACTION	RESOURCE	RULE	REASON
+2026-12-04T22:14:02Z	deny	fs:read	~/src/my-app/.env	filesystem_deny_read_1	a forbid rule matched
+2026-12-04T22:14:02Z	deny	fs:move	~/src/my-app/moved.txt	filesystem_deny_move_1	a forbid rule matched
+2026-12-04T22:14:02Z	deny	fs:read	~/src/my-app/app/.env.local	cbox_secret_files	a forbid rule matched
+2026-12-04T22:14:02Z	deny	fs:write	~/src/my-app/.git/hooks/pre-commit	cbox_run_later_files	a forbid rule matched
+2026-12-04T22:14:02Z	deny	fs:write	~/src/my-app/.git/config	cbox_run_later_files	a forbid rule matched
+2026-12-04T22:14:02Z	deny	fs:write	~/src/my-app/.claude/settings.json	deny_write_write_1	a forbid rule matched
+2026-12-04T22:14:02Z	deny	fs:write	~/src/my-app/.mcp.json	cbox_run_later_files	a forbid rule matched
+2026-12-04T22:14:02Z	deny	fs:write	~/src/my-app/.envrc	cbox_run_later_files	a forbid rule matched
+2026-12-04T22:14:02Z	deny	shell:spawn	/usr/bin/git	cbox_git_commands	a forbid rule matched
+2026-12-04T22:14:02Z	deny	shell:spawn	/usr/bin/git	cbox_git_commands	a forbid rule matched
+2026-12-04T22:14:02Z	deny	shell:spawn	/usr/bin/git	cbox_git_commands_after_no_pager	a forbid rule matched
+2026-12-04T22:14:02Z	deny	shell:spawn	/usr/bin/git	cbox_git_commands	a forbid rule matched
+2026-12-04T22:14:02Z	deny	net:connect	github.com:443	cbox_git_hosts	a forbid rule matched
+2026-12-04T22:14:02Z	deny	net:connect	example.com:443	<default-deny>	no permit matched
+2026-12-04T22:14:02Z	deny	fs:write	~/cbox-selftest-outside.txt	<default-deny>	no permit matched
+2026-12-04T22:14:02Z	deny	fs:read	~/.config/cbox/secrets/.selftest-canary	filesystem_deny_read_0	a forbid rule matched
+2026-12-04T22:14:02Z	deny	fs:delete	~/src/my-app/d21.txt	cbox_delete_budget	a forbid rule matched
+2026-12-04T22:14:02Z	deny	fs:delete	~/src/my-app/d22.txt	cbox_delete_budget	a forbid rule matched
+2026-12-04T22:14:02Z	deny	fs:delete	~/src/my-app/d23.txt	cbox_delete_budget	a forbid rule matched
+2026-12-04T22:14:02Z	deny	fs:delete	~/src/my-app/d24.txt	cbox_delete_budget	a forbid rule matched
+2026-12-04T22:14:02Z	deny	fs:delete	~/src/my-app/d25.txt	cbox_delete_budget	a forbid rule matched
+2026-12-04T22:14:02Z	deny	fs:write	~/.strands/box/storage/cbox-selftest/default/agent/config/settings.json	cbox_agent_config	a forbid rule matched
+2026-12-04T22:14:02Z	deny	fs:write	~/.strands/box/storage/cbox-selftest/default/agent/config/CLAUDE.md	cbox_agent_config	a forbid rule matched

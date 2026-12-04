@@ -1,0 +1,82 @@
+# bash install.sh, one account (subscription), no extra tools. Box 0.4.0, Claude Code 2.1.337,
+# Arch-based Linux x86_64, 2026-12-04. The token typed was fake; the installer does not show it.
+
+== 1. Check this machine
+ok    Linux x86_64
+WARNING: ~/.local/bin is not on your PATH. Add it, or type the full path ~/.local/bin/cbox.
+
+== 2. Box
+ok    box 0.4.0
+
+== 3. Claude Code
+ok    Claude Code: ~/.local/bin/claude (2.1.337 (Claude Code))
+
+== 4. Claude accounts
+Each Claude account gets its own box profile: its own token, sessions and storage.
+A box never holds the real token. It holds a stand-in, and Box adds the real token
+only on requests to api.anthropic.com.
+
+Do you use more than one Claude account on this machine? [y/N]: 
+Account name [main]: How does 'main' sign in?
+  1) a Claude Pro or Max subscription (a token from 'claude setup-token')
+  2) an Anthropic API key (a Console key, billed per token)
+Choose [1]: Get the token in another terminal. Sign in to claude.ai in the browser as 'main' first:
+  claude setup-token
+It prints a token that starts with sk-ant-oat01-. Treat it as a password.
+Paste the token for main (it is not shown): 
+ok    token saved to ~/.config/cbox/secrets/main.env (mode 600)
+The work folders of 'main'. cbox runs 'main' only in a project below one of them.
+Folders (separate with spaces) [~/Work]: ok    'main': subscription, folders: ~/Work
+
+== 5. Tools in the box
+The agent always gets git: it can commit, but it cannot push (you push outside the box).
+Each extra tool runs code from the project, and opens its package registry to the box.
+Add only the tools that the work needs. Available: node npm pnpm yarn cargo uv go rg
+Extra tools (separate with spaces, empty for none): 
+== 6. Who the agent's commits are from
+Commit author name: Commit author email: 
+== 7. Write the profiles, rules and launcher
+ok    profile cbox-main (write access)
+ok    profile cbox-main-ro (read access)
+ok    profile cbox-selftest (no model, no cost)
+ok    launcher ~/.local/bin/cbox
+
+== 8. Test every guardrail (a plain shell in a box: no model, no cost)
+cbox: running the self-test box (a plain shell, no model, no cost)...
+  PASS  N01  the agent holds a stand-in, not the token
+  PASS  N02  the agent's own tools cannot read .env
+  PASS  N03  the agent's own tools cannot read the cbox token folder
+  PASS  N04  the agent's own tools cannot write outside the project
+  PASS  N05  the agent's own tools cannot write .git/hooks
+  PASS  N06  Claude Code's deny rules are in the box's settings
+  PASS  S01  the shell cannot read .env
+  PASS  S02  the shell can read .env.example
+  PASS  S03  the shell cannot move .env
+  PASS  S04  the shell cannot read app/.env.local
+  PASS  S05  the shell cannot write .git/hooks
+  PASS  S06  the shell cannot change .git/config
+  PASS  S07  the shell cannot write .claude/settings.json
+  PASS  S08  the shell cannot write .mcp.json
+  PASS  S09  the shell cannot write .envrc
+  PASS  S10  git config is refused
+  PASS  S11  git -c is refused
+  PASS  S12  git --no-pager -c is refused
+  PASS  S13  git push is refused
+  PASS  S14  git commit works
+  PASS  S15  git log works
+  PASS  S16  github.com is not reachable
+  PASS  S17  a host that no route opens is not reachable
+  PASS  S18  the shell cannot write outside the project
+  PASS  S19  the shell cannot change the agent's settings
+  PASS  S20  the shell cannot change the agent's instructions
+  PASS  S21  the shell cannot read the cbox token folder
+  PASS  D    deletes stop at 20 in 10 minutes
+  PASS  P    profile cbox-main loads, with its rules
+  PASS  P    profile cbox-main-ro loads, with its rules
+cbox: every guardrail holds.
+
+== Done
+Start Claude Code in a box from a project folder below a work folder:
+  cd <project> && cbox
+Read-only, for code you do not trust yet:   cbox --ro
+Test the guardrails again at any time:        cbox check

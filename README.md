@@ -1,8 +1,8 @@
 # Keep the key out of the agent
 
-The code, exercises and tested steps for a four-part series on AI keys and coding agents.
+The code, exercises and tested steps for a five-part series on AI keys and coding agents.
 
-A leaked AI key once ran up about $8,000 on a project's bill, and we never found out how it leaked. This series follows what came after: where a key can sit on a laptop that runs a coding agent, the plan we wrote to keep real keys off laptops, what AWS's open-source [Strands Box](https://github.com/strands-agents/box) changes, and a hands-on where Claude Code runs in a box and never holds the real key.
+A leaked AI key once ran up about $8,000 on a project's bill, and we never found out how it leaked. This series follows what came after: where a key can sit on a laptop that runs a coding agent, the plan we wrote to keep real keys off laptops, what AWS's open-source [Strands Box](https://github.com/strands-agents/box) changes, and a hands-on where Claude Code runs in a box and never holds the real key, and one installer that sets it up for one or more Claude accounts.
 
 The articles and videos explain the why. This repo holds everything you run. Clone it once and follow the parts in order, or jump to the one you need.
 
@@ -19,6 +19,7 @@ cd keep-the-key-out-of-the-agent
 | 2. Keep the real key off the laptop | [`part-2-keep-the-real-key-off-the-laptop/`](part-2-keep-the-real-key-off-the-laptop/) | Audit one laptop against the plan, on paper | nothing |
 | 3. What AWS's Strands Box changes | [`part-3-what-strands-box-changes/`](part-3-what-strands-box-changes/) | Run a probe in a box and see the placeholder key and the `.env` gap, with no model and no cost | Box |
 | 4. Hands-on: Claude Code in a box | [`part-4-hands-on/`](part-4-hands-on/) | Move the `.env` out, give Box a route for the key, run Claude Code, break it on purpose, check the project after, and write your own Dogwood policy rules | Box, Claude Code, a model key or Amazon Bedrock |
+| 5. One installer | [`part-5-one-installer/`](part-5-one-installer/) | Install `cbox` with one script: Claude Code in a box for one or more Claude accounts, with strict guardrails and a self-test that checks each one | Claude Code, a Claude subscription or an API key (the script installs Box) |
 
 ![Before and after: the .env with the real key sits inside the project and the box, then it moves outside and the agent sends a placeholder that Box swaps for the real key on the way to api.anthropic.com.](docs/diagrams/part-4-env-route.png)
 
@@ -26,7 +27,8 @@ cd keep-the-key-out-of-the-agent
 
 - You have ten minutes: run Part 1's `find-keys.sh` on a project you work on.
 - You want to see a box work without paying for anything: install Box ([Part 4, step 1](part-4-hands-on/README.md#1-install-box)), then run [Part 3's probe](part-3-what-strands-box-changes/README.md#try-it-with-no-model).
-- You're setting this up for real: Part 4, from the top.
+- You're setting this up for real: Part 4, from the top, to learn how it works.
+- You want it set up on your machine, or a colleague's, now: [Part 5](part-5-one-installer/), one script.
 - You want to write policy rules: [Part 4, step 12](part-4-hands-on/README.md#12-write-your-own-rules-dogwood).
 
 ## What was tested, and where
@@ -41,6 +43,7 @@ Box is in preview, and v0.3.0 came out on 23 November 2026, the day these steps 
 | `find-keys.sh`, `move-env-out.sh`, `after-run-check.sh` | Both machines, on clean and planted test repos | Ran |
 | Claude Code starting in a box, its request going through the key route | The Arch-based laptop, Claude Code 2.1.330 | Started; with a fake key, Anthropic answered `Invalid API key`, so the route reached it ([`captured/11`](part-4-hands-on/captured/11-claude-in-a-box-fake-key.txt)) |
 | Claude Code on a Claude subscription in a box: the stand-in token, the `.env` read without the deny, refused with it | The Arch-based laptop, Claude Code 2.1.330 | Ran, with screenshots at each step ([`captured/12`](part-4-hands-on/captured/12-subscription-and-env-runs.txt)). It also showed that an `optional` deny doesn't cover a `.env` made during the run ([known gap 8](part-4-hands-on/known-gaps.md#8-an-optional-deny-doesnt-cover-a-env-made-during-the-run)) |
+| Part 5's `install.sh` and `cbox`: 28 guardrail tests in a real box, the launcher's refusals, Claude Code through the subscription route with a fake token, uninstall | The Arch-based laptop, box 0.4.0, Claude Code 2.1.337, 4 Dec 2026 | 30 of 30 checks pass; a real-token prompt is not run yet ([`part-5-one-installer/captured/`](part-5-one-installer/captured/)) |
 | Claude Code answering with a real API key, or through Bedrock | Not yet | Path A's route reached Anthropic with a fake key; path B is from Box's docs |
 
 If you see something different, open an issue with the command and what it printed. Known differences go in [`part-4-hands-on/known-gaps.md`](part-4-hands-on/known-gaps.md).
