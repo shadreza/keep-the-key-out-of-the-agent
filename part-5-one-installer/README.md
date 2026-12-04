@@ -171,6 +171,7 @@ These rules apply to the box's shell and Python. They do not apply to Claude Cod
 | `cbox_delete_budget` | The 21st delete in 10 minutes, and each delete after it. A large `rm -r` stops, and the agent must ask you. | D |
 | Box's default deny | Each other host, and each program that no pack declares. | S17 |
 | `shell_commands`, `dev_null` | These rules permit the shell to run its own commands, and permit `/dev/null`. Claude Code's Bash tool needs them. | S02, S15 |
+| `cbox_claude_platform_connect`, `cbox_claude_platform_request` | These rules permit connections and requests to `platform.claude.com` on port 443. Claude Code checks this host when it starts in a terminal, and stops if it cannot reach it. No token goes to this host. | Real run (section 11) |
 
 You commit in the box. You push outside the box. Make sure that you read the commits before you push.
 
@@ -267,7 +268,7 @@ Part 3 and Part 4 give more limits of Box: [What Box's docs say it doesn't prote
 
 ## 11. What was tested
 
-Box 0.4.0, Claude Code 2.1.337, an Arch-based Linux laptop (x86_64), 4 December 2026. The tests used fake tokens only.
+Box 0.4.0, Claude Code 2.1.337, an Arch-based Linux laptop (x86_64), 4 December 2026. The tests used fake tokens, except the one row that names a real token.
 
 | What | Result |
 | --- | --- |
@@ -281,7 +282,8 @@ Box 0.4.0, Claude Code 2.1.337, an Arch-based Linux laptop (x86_64), 4 December 
 | A run that wrote `core.hooksPath` into `.git/config` | `REVIEW` message, exit status 3 |
 | Claude Code in a box through `cbox`, with a fake token, box home on btrfs | The new box stopped once (`B0122`). `cbox` started it again. Anthropic refused the fake token, so the route worked ([`captured/04-claude-fake-token-btrfs.txt`](captured/04-claude-fake-token-btrfs.txt)). |
 | `install.sh --uninstall` | It deleted the launcher, the profiles, and the cbox folder |
-| Claude Code with a real token: a prompt, and the Layer D deny rules | **Not tested yet** |
+| Claude Code with a real subscription token, started in a terminal, two accounts on one folder, box home on btrfs | Without the `platform.claude.com` rules, Claude Code stopped with `Failed to connect to platform.claude.com: ERR_PROXY_TUNNEL`, and `box runs history <box ID> --deny` showed `net:connect platform.claude.com:443 <default-deny>`. With the rules, Claude Code started. |
+| The Layer D deny rules with a real token | **Not tested yet** |
 | macOS | **Not tested** |
 
 If you get a different result, open an issue. Give the command and the output. Remove each token from the output first.
@@ -299,6 +301,7 @@ If you get a different result, open an issue. Give the command and the output. R
 | `the new box stopped once (a btrfs detail); starting it again` | No action. Your box home is on btrfs. [Part 4, known gap 5](../part-4-hands-on/known-gaps.md#5-a-new-box-stops-once-when-its-home-is-on-btrfs) gives the cause. |
 | `FAIL` in `cbox check` | Do not use cbox. Read the log that the message names. Make sure that Box is 0.4.0 or later. Then type `bash install.sh` again. |
 | `STOP: the self-test box did not run` | Read the lines above the message. Type `box explain <code>` for the code in the error. |
+| Claude Code shows `Failed to connect to <host>: ERR_PROXY_TUNNEL` | The box refused that host. Type `box runs history <box ID> --deny` to see it. For `platform.claude.com`, type `bash install.sh` again to get the rules that permit it. |
 | Claude Code shows `Invalid API key` or `401` | The token is not correct or it expired. Type `bash install.sh` again, and give a new token. |
 | An agent message that starts with `cbox:` | A cbox rule refused the operation. The message tells the agent what to do. |
 
