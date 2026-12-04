@@ -13,6 +13,8 @@
 #   ~/.config/cbox/                      accounts, folder map, tokens (mode 600)
 #   ~/.config/cbox/shared/               instructions, settings and status line for every box
 #   ~/.config/cbox/profiles/NAME/        instructions and settings for one account's boxes
+#   ~/.config/<browser>/NativeMessagingHosts/com.anthropic.claude_code_browser_extension.json
+#                                        only if you connect Claude in Chrome, and only if it is missing
 #   ~/.strands/box/profiles/cbox-*/      one box profile per account, and the self-test
 # It never prints a token, never uses sudo, and changes no shell start-up file.
 #
@@ -33,6 +35,25 @@ BIN_DIR="${CBOX_BIN_DIR:-$HOME/.local/bin}"   # CBOX_BIN_DIR: for tests only
 BOX_HOME_DIR="${BOX_HOME:-$HOME/.strands/box}"
 PROFILES_DIR="$BOX_HOME_DIR/profiles"
 MARKER="# cbox-managed: written by cbox install.sh. Do not edit: run install.sh again."
+# Claude in Chrome: Chrome starts `claude --chrome-native-host` on the host, and that
+# program opens a socket in this folder. Claude Code connects to the socket.
+CHROME_BRIDGE_DIR="/tmp/claude-mcp-browser-bridge-$(id -un)"
+CHROME_HOST_NAME="com.anthropic.claude_code_browser_extension"
+CHROME_EXT_ORIGIN="chrome-extension://fcoeoabgfenejglbffodgkkbkcdhcgfn/"
+CHROME_WRAPPER="$CONF_DIR/chrome-native-host"
+# The NativeMessagingHosts folders of the browsers that Claude Code knows on Linux and macOS.
+chrome_host_dirs() {
+    local d
+    for d in \
+        "$HOME/.config/google-chrome" "$HOME/.config/chromium" "$HOME/.config/BraveSoftware/Brave-Browser" \
+        "$HOME/.config/microsoft-edge" "$HOME/.config/vivaldi" "$HOME/.config/opera" \
+        "$HOME/Library/Application Support/Google/Chrome" "$HOME/Library/Application Support/Chromium" \
+        "$HOME/Library/Application Support/BraveSoftware/Brave-Browser" "$HOME/Library/Application Support/Microsoft Edge" \
+        "$HOME/Library/Application Support/Arc/User Data" "$HOME/Library/Application Support/Vivaldi" \
+        "$HOME/Library/Application Support/com.operasoftware.Opera"; do
+        [ -d "$d" ] && printf '%s\n' "$d/NativeMessagingHosts"
+    done
+}
 
 # ---------------------------------------------------------------- helpers
 
@@ -136,6 +157,10 @@ uninstall() {
         done
     fi
     rm -f "$BIN_DIR/cbox"
+    chrome_host_dirs | while IFS= read -r d; do
+        m="$d/$CHROME_HOST_NAME.json"
+        grep -qF "\"$CHROME_WRAPPER\"" "$m" 2>/dev/null && rm -f "$m" && say "removed $m"
+    done
     rm -rf "$CONF_DIR"
     say "Removed. A token stays valid until it expires or you revoke it in your Claude or Console account."
     exit 0
@@ -392,6 +417,17 @@ done
 tools=$(printf '%s' "$tools" | sed 's/^ //')
 printf '%s\n' "$tools" > "$CONF_DIR/tools"
 
+# ---------------------------------------------------------------- 5b. Claude in Chrome
+
+step "5b. Claude in Chrome"
+say "Claude in Chrome lets the agent use your own Chrome, where you are signed in."
+say "WARNING: in a box, this opens a path out of the box. The agent can act on each site"
+say "where you are signed in, and it can send data through the browser, past the box's"
+say "network rules. Each box of each account gets this path."
+prev=$(cat "$CONF_DIR/chrome" 2>/dev/null || true)
+if yes "Connect Claude in Chrome to every box?" "$([ "$prev" = on ] && echo y || echo n)"; then chrome=on; else chrome=off; fi
+printf '%s\n' "$chrome" > "$CONF_DIR/chrome"
+
 # ---------------------------------------------------------------- 6. git identity
 
 step "6. Who the agent's commits are from"
@@ -534,6 +570,27 @@ while IFS="$(printf '\t')" read -r name _ _; do
     seed "$ACCT_DIR/$name/PROFILE.md" "<!-- cbox: instructions for the boxes of '$name' only. cbox adds them after shared/CLAUDE.md. Lines like this one are left out. -->"
     seed "$ACCT_DIR/$name/profile-settings.json" '{}'
 done < "$OLD_ACCOUNTS"
+
+# Claude in Chrome: register the native host on the host, outside every box. Chrome
+# starts it. A manifest that is there already (from `claude --chrome`) stays as it is.
+if [ "$chrome" = on ]; then
+    printf '#!/bin/sh\n%s\nexec %s --chrome-native-host "$@"\n' "${MARKER}" "'$CLAUDE_PATH'" > "$CHROME_WRAPPER.tmp"
+    chmod 700 "$CHROME_WRAPPER.tmp"; mv -f "$CHROME_WRAPPER.tmp" "$CHROME_WRAPPER"
+    found=0
+    while IFS= read -r d; do
+        found=1
+        m="$d/$CHROME_HOST_NAME.json"
+        if [ -e "$m" ] && ! grep -qF "\"$CHROME_WRAPPER\"" "$m"; then say "ok    kept $m"; continue; fi
+        mkdir -p "$d"
+        printf '{\n  "name": "%s",\n  "description": "Claude Code Browser Extension Native Host",\n  "path": "%s",\n  "type": "stdio",\n  "allowed_origins": ["%s"]\n}\n' \
+            "$CHROME_HOST_NAME" "$CHROME_WRAPPER" "$CHROME_EXT_ORIGIN" > "$m"
+        chmod 644 "$m"
+        say "ok    wrote $m"
+    done <<EOF_DIRS
+$(chrome_host_dirs)
+EOF_DIRS
+    [ "$found" = 1 ] || warn "no Chrome-type browser found. Install one, then run this again."
+fi
 
 # The guardrail rules. Every profile gets the same file.
 write_guardrails() {
@@ -731,6 +788,13 @@ write_profile() {
             printf '    { path = "${{ workspace }}/%s", optional = true },\n' "$e"
         done
         printf ']\n\n'
+        if [ "$chrome" = on ] && [ "$acct" != selftest ]; then
+            printf '# Claude in Chrome: the folder of the socket that Chrome'"'"'s native host opens.\n'
+            printf '# cbox makes the folder before each run, and adds --chrome.\n'
+            printf '[agent.filesystem]\n'
+            printf 'read = [{ path = %s, optional = true }]\n' "$(toml_str "$CHROME_BRIDGE_DIR")"
+            printf 'write = [{ path = %s, optional = true }]\n\n' "$(toml_str "$CHROME_BRIDGE_DIR")"
+        fi
         printf '# Commits made in the box carry your name.\n'
         printf '[tool.git.env]\n'
         printf 'GIT_AUTHOR_NAME = %s\nGIT_AUTHOR_EMAIL = %s\n' "$(toml_str "$gname")" "$(toml_str "$gmail")"
@@ -996,6 +1060,7 @@ cmd_status() {
     done < "$CONF_DIR/accounts"
     say "instructions and settings for every account: $SHARED_DIR"
     say "for one account: $ACCT_DIR/NAME"
+    say "Claude in Chrome: $(cat "$CONF_DIR/chrome" 2>/dev/null || echo off)"
     say "this folder: $(accounts_for "$(pwd -P)" | cut -f1 | tr '\n' ' ')"
 }
 
@@ -1093,7 +1158,7 @@ cmd_check() {
 }
 
 cmd_run() {
-    local ro=0 want="" ws top acct root profile owners count line i before after changed newsec prompt
+    local ro=0 want="" ws top acct root profile owners count line i before after changed newsec prompt bridge
     while [ $# -gt 0 ]; do
         case "$1" in
             --ro) ro=1; shift ;;
@@ -1156,6 +1221,17 @@ cmd_run() {
     build_settings "$acct"
     prompt=$(build_prompt "$acct")
     if [ -n "$(printf '%s' "$prompt" | tr -d '[:space:]')" ]; then set -- --append-system-prompt "$prompt" "$@"; fi
+
+    # Claude in Chrome, when install.sh connected it: the socket folder must be there
+    # when the box starts, as a real folder that only you can open.
+    if [ "$(cat "$CONF_DIR/chrome" 2>/dev/null)" = on ]; then
+        bridge="/tmp/claude-mcp-browser-bridge-$(id -un)"
+        [ -L "$bridge" ] && die "$bridge is a link. Remove it, then start again."
+        mkdir -p "$bridge"
+        [ -O "$bridge" ] || die "$bridge does not belong to you."
+        chmod 700 "$bridge"
+        set -- --chrome "$@"
+    fi
 
     # 6. Run.
     reset_agent_config "$profile"

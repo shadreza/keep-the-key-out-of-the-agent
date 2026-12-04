@@ -44,6 +44,7 @@ The installer changes only these items:
 | `~/.config/cbox/` | Your accounts, the folder map, the commit name, and the tokens. The folder has mode 700. Each token file has mode 600. |
 | `~/.config/cbox/shared/` and `~/.config/cbox/profiles/<name>/` | The instructions, settings, and status line for the boxes. The installer writes each file only when it is not there. Refer to [section 7](#instructions-settings-and-the-status-line). |
 | `~/.strands/box/profiles/cbox-*/` | Two box profiles for each account, and one profile for the self-test. |
+| `~/.config/<browser>/NativeMessagingHosts/com.anthropic.claude_code_browser_extension.json` | Only if you connect Claude in Chrome, and only when the file is not there. Refer to [section 7](#claude-in-chrome). |
 
 The installer does not use `sudo`. It does not change a shell start-up file. It does not show a token.
 
@@ -242,6 +243,30 @@ The installer writes each file only when it is not there. Thus, your changes sta
 
 **Status line.** The profile sets `statusLine` in the box's settings, and Box copies `shared/statusline.sh` into the box's storage. The status line shows the model, the cbox account, the effort, the project, the git branch and changes, the cost, the lines changed, the context, and the 5-hour and 7-day limits. The script runs in the box, in Box's shell. That shell runs `jq`, `git`, `date`, `cut`, and `tr`. It refuses `awk`, `stat`, `cksum`, and writes to `/tmp`, and it does not read `<<<` or `<( )`. Also, the git rules refuse `git -C`. A status line script from outside the box usually uses these items, and it does not work in the box. If you change `statusline.sh`, obey these limits. `cbox` needs `jq` on your machine.
 
+### Claude in Chrome
+
+WARNING: CLAUDE IN CHROME OPENS A PATH OUT OF THE BOX. THE AGENT CAN DO ACTIONS ON EACH SITE WHERE YOU ARE SIGNED IN. IT CAN SEND DATA THROUGH THE BROWSER, AND THE BOX'S NETWORK RULES DO NOT STOP THIS. THE PATH IS IN EACH BOX OF EACH ACCOUNT.
+
+The installer asks: "Connect Claude in Chrome to every box?" The default is No.
+
+When you type `y`, the installer does these steps:
+
+1. It writes `~/.config/cbox/chrome-native-host`. This script starts `claude --chrome-native-host` on your machine, outside the box.
+2. It writes the native host manifest `com.anthropic.claude_code_browser_extension.json` for each Chrome-type browser that it finds. If a manifest is there already, for example from `claude --chrome` outside the box, the installer does not change it.
+3. It gives each account's profiles read and write access to `/tmp/claude-mcp-browser-bridge-<user>`. The native host opens its socket in this folder. The box's other `/tmp` stays private.
+
+Before each run, `cbox` makes the socket folder with mode 700, and refuses a link or a folder of another user. Then it adds `--chrome` to Claude Code.
+
+To use it:
+
+1. Install the Claude extension in Chrome, and sign in.
+2. Start `cbox` in a project.
+3. Type `/chrome` in Claude Code to see the connection.
+
+The agent in the box cannot write the manifest, because the manifest is outside the project. Claude Code in the box tries to install it each time, and fails. This is correct.
+
+To disconnect Claude in Chrome, type `bash install.sh` again and type `n`. `bash install.sh --uninstall` removes only the manifests that point to the cbox script.
+
 ## 8. Change the setup
 
 To add an account, remove an account, change a work folder, change a token, or add a tool, type `bash install.sh` again. The installer shows your last answers as defaults. It asks before it deletes the profiles of an account that you removed.
@@ -282,6 +307,7 @@ Read these limits before you trust a run with work that is important.
 10. **`box run --banner` shows the banner again.** With the banner, `Ctrl+\` turns the policy off. `cbox` does not use `--banner`.
 11. **Amazon Bedrock is not in the installer.** Use [Part 4, path B](../part-4-hands-on/README.md#5-create-the-profile) for Bedrock.
 12. **cbox does not limit cost.** Set a spending limit on each API key.
+13. **Claude in Chrome goes past the box.** When you connect it, the browser does what the agent asks, with your sessions, and outside the network rules. Refer to [section 7](#claude-in-chrome).
 
 Part 3 and Part 4 give more limits of Box: [What Box's docs say it doesn't protect](../part-3-what-strands-box-changes/README.md#what-boxs-docs-say-it-doesnt-protect).
 
@@ -305,6 +331,8 @@ Box 0.4.0, Claude Code 2.1.337, an Arch-based Linux laptop (x86_64), 4 December 
 | The installer again with two subscription accounts, after the status line and the shared and account files were added | 34 of 34 `PASS`, with N07 and S22 |
 | `statusline.sh` in Box's shell, with sample input, through `/bin/sh` and through Box's shell | Three lines, with the account, the git branch, and the limits |
 | The status line in a real Claude Code session in a box | **Not tested yet**. The test stopped at the folder trust question. |
+| Claude in Chrome: the installer with `y`, the profiles, and the socket folder in a box | 34 of 34 `PASS`. In a box, a shell could see and write the socket folder. A write to another `/tmp` path did not go to the host. |
+| Claude in Chrome with a real extension, through `cbox` | **Not tested yet** |
 | The Layer D deny rules with a real token | **Not tested yet** |
 | macOS | **Not tested** |
 
